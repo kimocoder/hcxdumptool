@@ -1,3 +1,51 @@
+21.12.2026
+==========
+release v8.1.1
+
+hcxdumptool: fixed global-buffer-overflow in process_packet()
+hcxdumptool: fixed global-buffer-overflow in process_packet_rcascant()
+hcxdumptool: fixed global-buffer-overflow in process80211associationrequest()
+hcxdumptool: fixed global-buffer-overflow in process80211beacon()
+hcxdumptool: fixed global-buffer-overflow in process80211beacon_rcascan()
+hcxdumptool: fixed global-buffer-overflow in process80211proberequest()
+hcxdumptool: fixed global-buffer-overflow in process80211proberesponse()
+hcxdumptool: fixed global-buffer-overflow in process80211proberesponse_rcascan()
+hcxdumptool: fixed global-buffer-overflow in process80211reassociationrequest()
+hcxdumptool: fixed global-buffer-overflow in process80211reassociationresponse()
+
+hcxnmealog; fixed global-buffer-overflow in process_packet()
+hcxnmealog; fixed global-buffer-overflow in process80211beacon_proberesponse
+
+
+30.11.2026
+==========
+release v8.1.0 following hashcat v8.1.0 and hcxtools v8.1.0
+
+
+25.10.2026
+==========
+release v8.0.0 following hashcat v8.0.0 and hcxtools v8.0.0
+support of WPA-FT-PSK
+the new hash file is not(!) backwards compatible with hashcat before commit https://github.com/hashcat/hashcat/commit/6847f7793f9cf76a5f01dde85894e5645800a30f
+due to new hash lines WPA*3 and WPA*4 and new EAPOL limits
+
+
+10.09.2026
+==========
+hcxdumptool: added option to stop channel scan if AP has been detected
+-T <digit>       : stop channel hopping if AP has been detected by BEACON or PROBERESPONSE
+                    0 = do not stop channel hopping (default)
+                    1 = do not stop channel hopping (default)
+
+
+10.09.2026
+==========
+hcxdumptool: added option to enable or disable bpf compiler optioons
+--bpfo=<value>   : enable or disable code optimization
+                    0 = code optimization disabled
+                    1 = code optimization enabled (default)
+
+
 05.03.2026
 ==========
 hcxdumptool: changed rds=4 format (according to rds 1..3)

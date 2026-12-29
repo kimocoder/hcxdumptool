@@ -59,6 +59,8 @@ static bool disassociationflag = true;
 static bool ftcflag = false;
 static bool rdtflag = false;
 static bool watchdogflag = true;
+static bool apbeacon = false;
+static bool approberesponse = false;
 
 static uid_t uid = 1000;
 static struct passwd *pwd = NULL;
@@ -69,7 +71,10 @@ static u16 exiteapolm3flag = 0;
 static u16 exiteapolm2flag = 0;
 static u16 exiteapolm2rgflag = 0;
 static u16 exiteapolm1flag = 0;
-
+static int apholdmode = AP_HOLD_OFF;
+#ifdef HCXWANTLIBPCAP
+static int bpfoptimize = BPFO_OPTIMIZED;
+#endif
 static int gpiostatusled = 0;
 static int gpiobutton = 0;
 
@@ -320,8 +325,6 @@ static const u8 associationresponsedata[] =
 0x01, 0x08, 0x02, 0x04, 0x0b, 0x16, 0x0c, 0x12, 0x18, 0x24,
 /* Tag: Extended Supported Rates 24, 36, 48, 54, [Mbit/sec] */
 0x32, 0x04, 0x30, 0x48, 0x60, 0x6c,
-
-
 };
 #define ASSOCIATIONRESPONSEDATA_SIZE sizeof(associationresponsedata)
 /*---------------------------------------------------------------------------*/
@@ -331,17 +334,22 @@ static const u8 authenticationresponsedata[] =
 };
 #define AUTHENTICATIONRESPONSE_SIZE sizeof(authenticationresponsedata)
 /*---------------------------------------------------------------------------*/
+static const char *interferename[] =  
+{
+"pidof airodump-ng", "pidof besside-ng", "pidof wesside-ng",
+"pidof NetworkManager"
+};
 /*---------------------------------------------------------------------------*/
 static u8 macaprghidden[ETH_ALEN] = { 0 };
 static u8 macaprg[ETH_ALEN] = { 0 };
 static u8 macclientrg[ETH_ALEN +2] = { 0 };
 static u8 anoncerg[32] = { 0 };
 static u8 snoncerg[32] = { 0 };
-static char weakcandidate[PSK_MAX];
-static char timestring[TIMESTRING_LEN];
-static char timestringresponse[TIMESTRING_LEN];
+static char weakcandidate[PSK_MAX] = { 0 };
+static char timestring[TIMESTRING_LEN] = { 0 };
+static char timestringresponse[TIMESTRING_LEN] = { 0 };
 
-static char country[3];
+static char country[3] = { 0 };
 
 static u8 nltxbuffer[NLTX_SIZE] = { 0 };
 static u8 nlrxbuffer[NLRX_SIZE] = { 0 };
@@ -350,6 +358,26 @@ static u8 epb[PCAPNG_SNAPLEN * 2] = { 0 };
 static u8 epbown[WLTXBUFFER] = { 0 };
 static u8 wltxbuffer[WLTXBUFFER] = { 0 };
 /*===========================================================================*/
+static void checkinterfered(void)
+{
+static FILE *fh_interfere;
+static size_t ip;
+static char pidline[PIDLINE];
+static char *pidptr = NULL;
+
+for(ip = 0; ip < (sizeof(interferename) / sizeof(char *)); ip++)
+	{
+	memset(&pidline, 0, PIDLINE);
+	fh_interfere = popen(interferename[ip],"r");
+	if(fh_interfere)
+		{
+		pidptr = fgets(pidline, PIDLINE, fh_interfere);
+		if(pidptr != NULL) fprintf(stderr, "warning possible interfere: %s is running\n", &interferename[ip][6]);
+		pclose(fh_interfere);
+		}
+	}
+return;
+}
 /*===========================================================================*/
 /* status print */
 /*---------------------------------------------------------------------------*/
@@ -690,15 +718,38 @@ if(rds == 1)
 			{
 			tvlast = (aplist +i)->tsakt / 1000000000ULL;
 			strftime(timestring, TIMESTRING_LEN, "%H:%M:%S", localtime(&tvlast));
-			fprintf(stdout, "%3u|%s|%c%c%c%c%c%c|%02x%02x%02x%02x%02x%02x|%02x%02x%02x%02x%02x%02x|%.*s\n", (aplist + i)->apdata->channel, timestring,
-			(aplist + i)->apdata->privacy,
-			(aplist + i)->apdata->akmstat,
-			(aplist + i)->apdata->m1, (aplist + i)->apdata->m1m2, (aplist + i)->apdata->m1m2m3, (aplist + i)->apdata->pmkid,
-			(aplist + i)->apdata->macc[00], (aplist + i)->apdata->macc[01], (aplist + i)->apdata->macc[02],
-			(aplist + i)->apdata->macc[03],	(aplist + i)->apdata->macc[04], (aplist + i)->apdata->macc[05],
-			(aplist + i)->apdata->maca[00], (aplist + i)->apdata->maca[01], (aplist + i)->apdata->maca[02],
-			(aplist + i)->apdata->maca[03],	(aplist + i)->apdata->maca[04], (aplist + i)->apdata->maca[05],
-			(aplist + i)->apdata->essidlen, (aplist + i)->apdata->essid);
+			if(memcmp((aplist + i)->apdata->macc, macclientrg, ETH_ALEN) != 0)
+				{
+				fprintf(stdout, "%3u|%s|%c%c%c%c%c%c|%02x%02x%02x%02x%02x%02x|", (aplist + i)->apdata->channel, timestring,
+				(aplist + i)->apdata->privacy,
+				(aplist + i)->apdata->akmstat,
+				(aplist + i)->apdata->m1, (aplist + i)->apdata->m1m2, (aplist + i)->apdata->m1m2m3, (aplist + i)->apdata->pmkid,
+				(aplist + i)->apdata->macc[00], (aplist + i)->apdata->macc[01], (aplist + i)->apdata->macc[02],
+				(aplist + i)->apdata->macc[03],	(aplist + i)->apdata->macc[04], (aplist + i)->apdata->macc[05]);
+				}
+			else
+				{
+				fprintf(stdout, "%3u|%s|%c%c%c%c%c%c|%02X%02X%02X%02X%02X%02X|", (aplist + i)->apdata->channel, timestring,
+				(aplist + i)->apdata->privacy,
+				(aplist + i)->apdata->akmstat,
+				(aplist + i)->apdata->m1, (aplist + i)->apdata->m1m2, (aplist + i)->apdata->m1m2m3, (aplist + i)->apdata->pmkid,
+				(aplist + i)->apdata->macc[00], (aplist + i)->apdata->macc[01], (aplist + i)->apdata->macc[02],
+				(aplist + i)->apdata->macc[03],	(aplist + i)->apdata->macc[04], (aplist + i)->apdata->macc[05]);
+				}
+			if(memcmp((aplist + i)->apdata->maca, macaprg, 3) != 0)
+				{
+				fprintf(stdout, "%02x%02x%02x%02x%02x%02x|%.*s\n",
+				(aplist + i)->apdata->maca[00], (aplist + i)->apdata->maca[01], (aplist + i)->apdata->maca[02],
+				(aplist + i)->apdata->maca[03],	(aplist + i)->apdata->maca[04], (aplist + i)->apdata->maca[05],
+				(aplist + i)->apdata->essidlen, (aplist + i)->apdata->essid);
+				}
+			else
+				{
+				fprintf(stdout, "%02X%02X%02X%02X%02X%02X|%.*s\n",
+				(aplist + i)->apdata->maca[00], (aplist + i)->apdata->maca[01], (aplist + i)->apdata->maca[02],
+				(aplist + i)->apdata->maca[03],	(aplist + i)->apdata->maca[04], (aplist + i)->apdata->maca[05],
+				(aplist + i)->apdata->essidlen, (aplist + i)->apdata->essid);
+				}
 			if(rdtflag == false)
 				{
 				if((ii += 1) > w.ws_row) break;
@@ -713,13 +764,34 @@ if(rds == 1)
 			{
 			tvlast = (calist +i)->tsakt / 1000000000ULL;
 			strftime(timestring, TIMESTRING_LEN, "%H:%M:%S", localtime(&tvlast));
-				fprintf(stdout, "%3u|%s|ep+%c  |%02x%02x%02x%02x%02x%02x|%02x%02x%02x%02x%02x%02x|%.*s\n", (calist + i)->cadata->channel, timestring,
+			if(memcmp((calist + i)->cadata->macc, macclientrg, ETH_ALEN) != 0)
+				{
+				fprintf(stdout, "%3u|%s|ep+%c  |%02x%02x%02x%02x%02x%02x|", (calist + i)->cadata->channel, timestring,
 				(calist + i)->cadata->m2,
 				(calist + i)->cadata->macc[00], (calist + i)->cadata->macc[01], (calist + i)->cadata->macc[02],
-				(calist + i)->cadata->macc[03],	(calist + i)->cadata->macc[04], (calist + i)->cadata->macc[05],
+				(calist + i)->cadata->macc[03],	(calist + i)->cadata->macc[04], (calist + i)->cadata->macc[05]);
+				}
+			else
+				{
+				fprintf(stdout, "%3u|%s|ep+%c  |%02X%02X%02X%02X%02X%02X|", (calist + i)->cadata->channel, timestring,
+				(calist + i)->cadata->m2,
+				(calist + i)->cadata->macc[00], (calist + i)->cadata->macc[01], (calist + i)->cadata->macc[02],
+				(calist + i)->cadata->macc[03],	(calist + i)->cadata->macc[04], (calist + i)->cadata->macc[05]);
+				}
+			if(memcmp((calist + i)->cadata->maca, macaprg, 3) != 0)
+				{
+				fprintf(stdout, "%02x%02x%02x%02x%02x%02x|%.*s\n",
 				(calist + i)->cadata->maca[00], (calist + i)->cadata->maca[01], (calist + i)->cadata->maca[02],
 				(calist + i)->cadata->maca[03],	(calist + i)->cadata->maca[04], (calist + i)->cadata->maca[05],
 				(calist + i)->cadata->essidlen, (calist + i)->cadata->essid);
+				}
+			else
+				{
+				fprintf(stdout, "%02X%02X%02X%02X%02X%02X|%.*s\n",
+				(calist + i)->cadata->maca[00], (calist + i)->cadata->maca[01], (calist + i)->cadata->maca[02],
+				(calist + i)->cadata->maca[03],	(calist + i)->cadata->maca[04], (calist + i)->cadata->maca[05],
+				(calist + i)->cadata->essidlen, (calist + i)->cadata->essid);
+				}
 			if(rdtflag == false)
 				{
 				if((ii += 1) > w.ws_row) break;
@@ -736,15 +808,38 @@ else if(rds == 2)
 			{
 			tvlast = (aplist +i)->tsakt / 1000000000ULL;
 			strftime(timestring, TIMESTRING_LEN, "%H:%M:%S", localtime(&tvlast));
-				fprintf(stdout, "%3u|%s|%c%c%c%c%c%c|%02x%02x%02x%02x%02x%02x|%02x%02x%02x%02x%02x%02x|%.*s\n", (aplist + i)->apdata->channel, timestring,
+			if(memcmp((aplist + i)->apdata->macc, macclientrg, ETH_ALEN) != 0)
+				{
+				fprintf(stdout, "%3u|%s|%c%c%c%c%c%c|%02x%02x%02x%02x%02x%02x|", (aplist + i)->apdata->channel, timestring,
 				(aplist + i)->apdata->privacy,
 				(aplist + i)->apdata->akmstat,
 				(aplist + i)->apdata->m1, (aplist + i)->apdata->m1m2, (aplist + i)->apdata->m1m2m3, (aplist + i)->apdata->pmkid,
 				(aplist + i)->apdata->macc[00], (aplist + i)->apdata->macc[01], (aplist + i)->apdata->macc[02],
-				(aplist + i)->apdata->macc[03],	(aplist + i)->apdata->macc[04], (aplist + i)->apdata->macc[05],
+				(aplist + i)->apdata->macc[03],	(aplist + i)->apdata->macc[04], (aplist + i)->apdata->macc[05]);
+				}
+			else
+				{
+				fprintf(stdout, "%3u|%s|%c%c%c%c%c%c|%02X%02X%02X%02X%02X%02X|", (aplist + i)->apdata->channel, timestring,
+				(aplist + i)->apdata->privacy,
+				(aplist + i)->apdata->akmstat,
+				(aplist + i)->apdata->m1, (aplist + i)->apdata->m1m2, (aplist + i)->apdata->m1m2m3, (aplist + i)->apdata->pmkid,
+				(aplist + i)->apdata->macc[00], (aplist + i)->apdata->macc[01], (aplist + i)->apdata->macc[02],
+				(aplist + i)->apdata->macc[03],	(aplist + i)->apdata->macc[04], (aplist + i)->apdata->macc[05]);
+				}
+			if(memcmp((aplist + i)->apdata->maca, macaprg, 3) != 0)
+				{
+				fprintf(stdout, "%02x%02x%02x%02x%02x%02x|%.*s\n",
 				(aplist + i)->apdata->maca[00], (aplist + i)->apdata->maca[01], (aplist + i)->apdata->maca[02],
 				(aplist + i)->apdata->maca[03],	(aplist + i)->apdata->maca[04], (aplist + i)->apdata->maca[05],
 				(aplist + i)->apdata->essidlen, (aplist + i)->apdata->essid);
+				}
+			else
+				{
+				fprintf(stdout, "%02X%02X%02X%02X%02X%02X|%.*s\n",
+				(aplist + i)->apdata->maca[00], (aplist + i)->apdata->maca[01], (aplist + i)->apdata->maca[02],
+				(aplist + i)->apdata->maca[03],	(aplist + i)->apdata->maca[04], (aplist + i)->apdata->maca[05],
+				(aplist + i)->apdata->essidlen, (aplist + i)->apdata->essid);
+				}
 			if(rdtflag == false)
 				{
 				if((ii += 1) > w.ws_row) break;
@@ -758,13 +853,34 @@ else if(rds == 2)
 			{
 			tvlast = (calist +i)->tsakt / 1000000000ULL;
 			strftime(timestring, TIMESTRING_LEN, "%H:%M:%S", localtime(&tvlast));
-				fprintf(stdout, "%3u|%s|ep+%c  |%02x%02x%02x%02x%02x%02x|%02x%02x%02x%02x%02x%02x|%.*s\n", (calist + i)->cadata->channel, timestring,
+			if(memcmp((calist + i)->cadata->macc, macclientrg, ETH_ALEN) != 0)
+				{
+				fprintf(stdout, "%3u|%s|ep+%c  |%02x%02x%02x%02x%02x%02x|", (calist + i)->cadata->channel, timestring,
 				(calist + i)->cadata->m2,
 				(calist + i)->cadata->macc[00], (calist + i)->cadata->macc[01], (calist + i)->cadata->macc[02],
-				(calist + i)->cadata->macc[03],	(calist + i)->cadata->macc[04], (calist + i)->cadata->macc[05],
+				(calist + i)->cadata->macc[03],	(calist + i)->cadata->macc[04], (calist + i)->cadata->macc[05]);
+				}
+			else
+				{
+				fprintf(stdout, "%3u|%s|ep+%c  |%02X%02X%02X%02X%02X%02X|\n", (calist + i)->cadata->channel, timestring,
+				(calist + i)->cadata->m2,
+				(calist + i)->cadata->macc[00], (calist + i)->cadata->macc[01], (calist + i)->cadata->macc[02],
+				(calist + i)->cadata->macc[03],	(calist + i)->cadata->macc[04], (calist + i)->cadata->macc[05]);
+				}
+			if(memcmp((calist + i)->cadata->maca, macaprg, 3) != 0)
+				{
+				fprintf(stdout, "%02x%02x%02x%02x%02x%02x|%.*s\n",
 				(calist + i)->cadata->maca[00], (calist + i)->cadata->maca[01], (calist + i)->cadata->maca[02],
 				(calist + i)->cadata->maca[03],	(calist + i)->cadata->maca[04], (calist + i)->cadata->maca[05],
 				(calist + i)->cadata->essidlen, (calist + i)->cadata->essid);
+				}
+			else
+				{
+				fprintf(stdout, "%02X%02X%02X%02X%02X%02X|%.*s\n",
+				(calist + i)->cadata->maca[00], (calist + i)->cadata->maca[01], (calist + i)->cadata->maca[02],
+				(calist + i)->cadata->maca[03],	(calist + i)->cadata->maca[04], (calist + i)->cadata->maca[05],
+				(calist + i)->cadata->essidlen, (calist + i)->cadata->essid);
+				}
 			if(rdtflag == false)
 				{
 				if((ii += 1) > w.ws_row) break;
@@ -779,19 +895,45 @@ else if(rds == 3)
 		if((aplist + i)->tsakt == 0) break;
 		tvlast = (aplist +i)->tsakt / 1000000000ULL;
 		strftime(timestring, TIMESTRING_LEN, "%H:%M:%S", localtime(&tvlast));
-			fprintf(stdout, "%3u|%s|%c%c%c%c%c%c|%02x%02x%02x%02x%02x%02x|%02x%02x%02x%02x%02x%02x|%.*s\n", (aplist + i)->apdata->channel, timestring,
+		if(memcmp((aplist + i)->apdata->macc, macclientrg, ETH_ALEN) != 0)
+			{
+			fprintf(stdout, "%3u|%s|%c%c%c%c%c%c|%02x%02x%02x%02x%02x%02x|", (aplist + i)->apdata->channel, timestring,
 			(aplist + i)->apdata->privacy,
 			(aplist + i)->apdata->akmstat,
 			(aplist + i)->apdata->m1, (aplist + i)->apdata->m1m2, (aplist + i)->apdata->m1m2m3, (aplist + i)->apdata->pmkid,
 			(aplist + i)->apdata->macc[00], (aplist + i)->apdata->macc[01], (aplist + i)->apdata->macc[02],
-			(aplist + i)->apdata->macc[03],	(aplist + i)->apdata->macc[04], (aplist + i)->apdata->macc[05],
+			(aplist + i)->apdata->macc[03],	(aplist + i)->apdata->macc[04], (aplist + i)->apdata->macc[05]);
+			}
+		else
+			{
+			fprintf(stdout, "%3u|%s|%c%c%c%c%c%c|%02X%02X%02X%02X%02X%02X|", (aplist + i)->apdata->channel, timestring,
+			(aplist + i)->apdata->privacy,
+			(aplist + i)->apdata->akmstat,
+			(aplist + i)->apdata->m1, (aplist + i)->apdata->m1m2, (aplist + i)->apdata->m1m2m3, (aplist + i)->apdata->pmkid,
+			(aplist + i)->apdata->macc[00], (aplist + i)->apdata->macc[01], (aplist + i)->apdata->macc[02],
+			(aplist + i)->apdata->macc[03],	(aplist + i)->apdata->macc[04], (aplist + i)->apdata->macc[05]);
+			}
+		if(memcmp((aplist + i)->apdata->maca, macaprg, 3) != 0)
+			{
+			fprintf(stdout, "%02x%02x%02x%02x%02x%02x|%.*s\n",
 			(aplist + i)->apdata->maca[00], (aplist + i)->apdata->maca[01], (aplist + i)->apdata->maca[02],
 			(aplist + i)->apdata->maca[03],	(aplist + i)->apdata->maca[04], (aplist + i)->apdata->maca[05],
 			(aplist + i)->apdata->essidlen, (aplist + i)->apdata->essid);
-			if(rdtflag == false)
-				{
-				if((ii += 1) > w.ws_row) break;
-				}
+			}
+		else
+			{
+			fprintf(stdout, "%02X%02X%02X%02X%02X%02X|%.*s\n",
+			(aplist + i)->apdata->maca[00], (aplist + i)->apdata->maca[01], (aplist + i)->apdata->maca[02],
+			(aplist + i)->apdata->maca[03],	(aplist + i)->apdata->maca[04], (aplist + i)->apdata->maca[05],
+			(aplist + i)->apdata->essidlen, (aplist + i)->apdata->essid);
+			}
+
+
+
+		if(rdtflag == false)
+			{
+			if((ii += 1) > w.ws_row) break;
+			}
 		}
 	for(i = 0; i < CALIST_MAX - 1; i++)
 		{
@@ -800,13 +942,34 @@ else if(rds == 3)
 			{
 			tvlast = (calist +i)->tsakt / 1000000000ULL;
 			strftime(timestring, TIMESTRING_LEN, "%H:%M:%S", localtime(&tvlast));
-				fprintf(stdout, "%3u|%s|ep+%c  |%02x%02x%02x%02x%02x%02x|%02x%02x%02x%02x%02x%02x|%.*s\n", (calist + i)->cadata->channel, timestring,
+			if(memcmp((calist + i)->cadata->macc, macclientrg, ETH_ALEN) != 0)
+				{
+				fprintf(stdout, "%3u|%s|ep+%c  |%02x%02x%02x%02x%02x%02x|", (calist + i)->cadata->channel, timestring,
 				(calist + i)->cadata->m2,
 				(calist + i)->cadata->macc[00], (calist + i)->cadata->macc[01], (calist + i)->cadata->macc[02],
-				(calist + i)->cadata->macc[03],	(calist + i)->cadata->macc[04], (calist + i)->cadata->macc[05],
+				(calist + i)->cadata->macc[03],	(calist + i)->cadata->macc[04], (calist + i)->cadata->macc[05]);
+				}
+			else
+				{
+				fprintf(stdout, "%3u|%s|ep+%c  |%02X%02X%02X%02X%02X%02X|", (calist + i)->cadata->channel, timestring,
+				(calist + i)->cadata->m2,
+				(calist + i)->cadata->macc[00], (calist + i)->cadata->macc[01], (calist + i)->cadata->macc[02],
+				(calist + i)->cadata->macc[03],	(calist + i)->cadata->macc[04], (calist + i)->cadata->macc[05]);
+				}
+			if(memcmp((calist + i)->cadata->maca, macaprg, 3) != 0)
+				{
+				fprintf(stdout, "%02x%02x%02x%02x%02x%02x|%.*s\n",
 				(calist + i)->cadata->maca[00], (calist + i)->cadata->maca[01], (calist + i)->cadata->maca[02],
 				(calist + i)->cadata->maca[03],	(calist + i)->cadata->maca[04], (calist + i)->cadata->maca[05],
 				(calist + i)->cadata->essidlen, (calist + i)->cadata->essid);
+				}
+			else
+				{
+				fprintf(stdout, "%02X%02X%02X%02X%02X%02X|%.*s\n",
+				(calist + i)->cadata->maca[00], (calist + i)->cadata->maca[01], (calist + i)->cadata->maca[02],
+				(calist + i)->cadata->maca[03],	(calist + i)->cadata->maca[04], (calist + i)->cadata->maca[05],
+				(calist + i)->cadata->essidlen, (calist + i)->cadata->essid);
+				}
 			if(rdtflag == false)
 				{
 				if((ii += 1) > w.ws_row) break;
@@ -1304,10 +1467,20 @@ if(replaycountrg == replaycount)
 					{
 					tvlast = (calist +i)->tsakt / 1000000000ULL;
 					strftime(timestring, TIMESTRING_LEN, "%H:%M:%S", localtime(&tvlast));
-					fprintf(stdout, "%s M12RG %02x%02x%02x%02x%02x%02x %02x%02x%02x%02x%02x%02x %.*s\n", timestring,
-							(aplist + i)->apdata->macc[0], (aplist + i)->apdata->macc[1], (aplist + i)->apdata->macc[2], (aplist + i)->apdata->macc[3], (aplist + i)->apdata->macc[4], (aplist + i)->apdata->macc[5],
-							(aplist + i)->apdata->maca[0], (aplist + i)->apdata->maca[1], (aplist + i)->apdata->maca[2], (aplist + i)->apdata->maca[3], (aplist + i)->apdata->maca[4], (aplist + i)->apdata->maca[5],
-							(calist + i)->cadata->essidlen, (calist + i)->cadata->essid);
+					fprintf(stdout, "%s M12RG %02x%02x%02x%02x%02x%02x ", timestring,
+							(calist + i)->cadata->macc[0], (calist + i)->cadata->macc[1], (calist + i)->cadata->macc[2], (calist + i)->cadata->macc[3], (calist + i)->cadata->macc[4], (calist + i)->cadata->macc[5]);
+					if(memcmp((calist + i)->cadata->maca, macaprg, 3) != 0)
+						{
+						fprintf(stdout, "%02x%02x%02x%02x%02x%02x %.*s\n",
+								(calist + i)->cadata->maca[0], (calist + i)->cadata->maca[1], (calist + i)->cadata->maca[2], (calist + i)->cadata->maca[3], (calist + i)->cadata->maca[4], (calist + i)->cadata->maca[5],
+								(calist + i)->cadata->essidlen, (calist + i)->cadata->essid);
+						}
+					else
+						{
+						fprintf(stdout, "%02X%02X%02X%02X%02X%02X %.*s\n",
+								(calist + i)->cadata->maca[0], (calist + i)->cadata->maca[1], (calist + i)->cadata->maca[2], (calist + i)->cadata->maca[3], (calist + i)->cadata->maca[4], (calist + i)->cadata->maca[5],
+								(calist + i)->cadata->essidlen, (calist + i)->cadata->essid);
+						}
 					}
 				}
 			(calist + i)->cadata->m2 = '+';
@@ -1339,10 +1512,28 @@ for(i = 0; i < APLIST_MAX - 1; i++)
 			{
 			tvlast = (aplist +i)->tsakt / 1000000000ULL;
 			strftime(timestring, TIMESTRING_LEN, "%H:%M:%S", localtime(&tvlast));
-			fprintf(stdout, "%s M12   %02x%02x%02x%02x%02x%02x %02x%02x%02x%02x%02x%02x %.*s\n", timestring,
-					(aplist + i)->apdata->macc[0], (aplist + i)->apdata->macc[1], (aplist + i)->apdata->macc[2], (aplist + i)->apdata->macc[3], (aplist + i)->apdata->macc[4], (aplist + i)->apdata->macc[5],
-					(aplist + i)->apdata->maca[0], (aplist + i)->apdata->maca[1], (aplist + i)->apdata->maca[2], (aplist + i)->apdata->maca[3], (aplist + i)->apdata->maca[4], (aplist + i)->apdata->maca[5],
-					(aplist + i)->apdata->essidlen, (aplist + i)->apdata->essid);
+			if(memcmp((aplist + i)->apdata->macc, macclientrg, ETH_ALEN) != 0)
+				{
+				fprintf(stdout, "%s M12   %02x%02x%02x%02x%02x%02x ", timestring,
+						(aplist + i)->apdata->macc[0], (aplist + i)->apdata->macc[1], (aplist + i)->apdata->macc[2], (aplist + i)->apdata->macc[3], (aplist + i)->apdata->macc[4], (aplist + i)->apdata->macc[5]);
+				}
+			else
+				{
+				fprintf(stdout, "%s M12   %02X%02X%02X%02X%02X%02X ", timestring,
+						(aplist + i)->apdata->macc[0], (aplist + i)->apdata->macc[1], (aplist + i)->apdata->macc[2], (aplist + i)->apdata->macc[3], (aplist + i)->apdata->macc[4], (aplist + i)->apdata->macc[5]);
+				}
+			if(memcmp((aplist + i)->apdata->maca, macaprg, 3) != 0)
+				{
+				fprintf(stdout, "%02x%02x%02x%02x%02x%02x %.*s\n",
+						(aplist + i)->apdata->maca[0], (aplist + i)->apdata->maca[1], (aplist + i)->apdata->maca[2], (aplist + i)->apdata->maca[3], (aplist + i)->apdata->maca[4], (aplist + i)->apdata->maca[5],
+						(aplist + i)->apdata->essidlen, (aplist + i)->apdata->essid);
+				}
+			else
+				{
+				fprintf(stdout, "%02X%02X%02X%02X%02X%02X %.*s\n",
+						(aplist + i)->apdata->maca[0], (aplist + i)->apdata->maca[1], (aplist + i)->apdata->maca[2], (aplist + i)->apdata->maca[3], (aplist + i)->apdata->maca[4], (aplist + i)->apdata->maca[5],
+						(aplist + i)->apdata->essidlen, (aplist + i)->apdata->essid);
+				}
 			}
 		}
 	(aplist + i)->apdata->m1m2 = '+';
@@ -1397,10 +1588,20 @@ for(i = 0; i < APLIST_MAX - 1; i++)
 									{
 									tvlast = (aplist +i)->tsakt / 1000000000ULL;
 									strftime(timestring, TIMESTRING_LEN, "%H:%M:%S", localtime(&tvlast));
-									fprintf(stdout, "%s PMKID %02x%02x%02x%02x%02x%02x %02x%02x%02x%02x%02x%02x %.*s\n", timestring,
-											(aplist + i)->apdata->macc[0], (aplist + i)->apdata->macc[1], (aplist + i)->apdata->macc[2], (aplist + i)->apdata->macc[3], (aplist + i)->apdata->macc[4], (aplist + i)->apdata->macc[5],
-											(aplist + i)->apdata->maca[0], (aplist + i)->apdata->maca[1], (aplist + i)->apdata->maca[2], (aplist + i)->apdata->maca[3], (aplist + i)->apdata->maca[4], (aplist + i)->apdata->maca[5],
-											(aplist + i)->apdata->essidlen, (aplist + i)->apdata->essid);
+									if(memcmp((aplist + i)->apdata->macc, macclientrg, ETH_ALEN) != 0)
+										{
+										fprintf(stdout, "%s PMKID %02x%02x%02x%02x%02x%02x %02x%02x%02x%02x%02x%02x %.*s\n", timestring,
+												(aplist + i)->apdata->macc[0], (aplist + i)->apdata->macc[1], (aplist + i)->apdata->macc[2], (aplist + i)->apdata->macc[3], (aplist + i)->apdata->macc[4], (aplist + i)->apdata->macc[5],
+												(aplist + i)->apdata->maca[0], (aplist + i)->apdata->maca[1], (aplist + i)->apdata->maca[2], (aplist + i)->apdata->maca[3], (aplist + i)->apdata->maca[4], (aplist + i)->apdata->maca[5],
+												(aplist + i)->apdata->essidlen, (aplist + i)->apdata->essid);
+										}
+									else
+										{
+										fprintf(stdout, "%s PMKID %02X%02X%02X%02X%02X%02X %02x%02x%02x%02x%02x%02x %.*s\n", timestring,
+												(aplist + i)->apdata->macc[0], (aplist + i)->apdata->macc[1], (aplist + i)->apdata->macc[2], (aplist + i)->apdata->macc[3], (aplist + i)->apdata->macc[4], (aplist + i)->apdata->macc[5],
+												(aplist + i)->apdata->maca[0], (aplist + i)->apdata->maca[1], (aplist + i)->apdata->maca[2], (aplist + i)->apdata->maca[3], (aplist + i)->apdata->maca[4], (aplist + i)->apdata->maca[5],
+												(aplist + i)->apdata->essidlen, (aplist + i)->apdata->essid);
+										}
 									}
 								}
 							(aplist + i)->apdata->pmkid = '+';
@@ -1761,13 +1962,13 @@ static inline __attribute__((always_inline)) void process80211reassociationrespo
 static size_t i;
 static ieee80211_assoc_or_reassoc_resp_t *capa;
 
+if(payloadlen < IEEE80211_REASSOCIATIONRESPONSE_SIZE) return;
 if(memcmp(macbc, macfrx->addr1, ETH_ALEN) == 0)
 	{
 	writeepb();
 	return;
 	}
 capa = (ieee80211_assoc_or_reassoc_resp_t*)payloadptr;
-if(payloadlen < IEEE80211_REASSOCIATIONRESPONSE_SIZE) return;
 for(i = 0; i < APLIST_MAX - 1; i++)
 	{
 	if((aplist + i)->tsakt == 0) break;
@@ -1819,13 +2020,13 @@ static inline __attribute__((always_inline)) void process80211associationrespons
 static size_t i;
 static ieee80211_assoc_or_reassoc_resp_t *capa;
 
+if(payloadlen < IEEE80211_ASSOCIATIONRESPONSE_SIZE) return;
 if(memcmp(macbc, macfrx->addr1, ETH_ALEN) == 0)
 	{
 	writeepb();
 	return;
 	}
 capa = (ieee80211_assoc_or_reassoc_resp_t*)payloadptr;
-if(payloadlen < IEEE80211_ASSOCIATIONRESPONSE_SIZE) return;
 for(i = 0; i < APLIST_MAX - 1; i++)
 	{
 	if((aplist + i)->tsakt == 0) break;
@@ -2133,8 +2334,9 @@ static size_t i;
 static ieee80211_reassoc_req_t *reassociationrequest;
 static u16 reassociationrequestlen;
 
+if(payloadlen < (IEEE80211_REASSOCIATIONREQUEST_SIZE + IEEE80211_IETAG_SIZE)) return;
+reassociationrequestlen = payloadlen - IEEE80211_REASSOCIATIONREQUEST_SIZE;
 reassociationrequest = (ieee80211_reassoc_req_t*)payloadptr;
-if((reassociationrequestlen = payloadlen - IEEE80211_REASSOCIATIONREQUEST_SIZE) < IEEE80211_IETAG_SIZE) return;
 for(i = 0; i < CALIST_MAX - 1; i++)
 	{
 	if((calist + i)->tsakt == 0) break;
@@ -2239,8 +2441,9 @@ static size_t i;
 static ieee80211_assoc_req_t *associationrequest;
 static u16 associationrequestlen;
 
+if(payloadlen < (IEEE80211_ASSOCIATIONREQUEST_SIZE + IEEE80211_IETAG_SIZE)) return;
+associationrequestlen = payloadlen - IEEE80211_ASSOCIATIONREQUEST_SIZE;
 associationrequest = (ieee80211_assoc_req_t*)payloadptr;
-if((associationrequestlen = payloadlen - IEEE80211_ASSOCIATIONREQUEST_SIZE) < IEEE80211_IETAG_SIZE) return;
 for(i = 0; i < CALIST_MAX - 1; i++)
 	{
 	if((calist + i)->tsakt == 0) break;
@@ -2334,8 +2537,8 @@ static inline __attribute__((always_inline)) void process80211authentication(voi
 size_t i;
 static ieee80211_auth_t *auth;
 
-auth = (ieee80211_auth_t*)payloadptr;
 if(payloadlen < IEEE80211_AUTH_SIZE) return;
+auth = (ieee80211_auth_t*)payloadptr;
 if(auth->algorithm == OPEN_SYSTEM)
 	{
 	if(__hcx16le(auth->sequence) == 1) /* CA request */
@@ -2683,8 +2886,9 @@ static ieee80211_proberequest_t *proberequest;
 static u16 proberequestlen;
 static ieee80211_ietag_t *essid;
 
+if(payloadlen < (IEEE80211_PROBEREQUEST_SIZE + IEEE80211_IETAG_SIZE)) return;
+proberequestlen = payloadlen - IEEE80211_PROBEREQUEST_SIZE;
 proberequest = (ieee80211_proberequest_t*)payloadptr;
-if((proberequestlen = payloadlen - IEEE80211_PROBEREQUEST_SIZE) < IEEE80211_IETAG_SIZE) return;
 if((essid = get_tag(TAG_SSID, proberequestlen, proberequest->ie)) == NULL) return;
 if(essid->len > ESSID_MAX) return;
 
@@ -2863,8 +3067,9 @@ static size_t i;
 static ieee80211_beacon_proberesponse_t *proberesponse;
 static u16 proberesponselen;
 
+if(payloadlen < (IEEE80211_PROBERESPONSE_SIZE + IEEE80211_IETAG_SIZE)) return;
+proberesponselen = payloadlen - IEEE80211_PROBERESPONSE_SIZE;
 proberesponse = (ieee80211_beacon_proberesponse_t*)payloadptr;
-if((proberesponselen = payloadlen - IEEE80211_BEACON_SIZE) < IEEE80211_IETAG_SIZE) return;
 for(i = 0; i < APLIST_MAX - 1; i++)
 	{
 	if((aplist + i)->tsakt == 0) break;
@@ -2885,6 +3090,7 @@ for(i = 0; i < APLIST_MAX - 1; i++)
 	if(__hcx16le(proberesponse->capability) & WLAN_CAPABILITY_PRIVACY) (aplist + i)->apdata->privacy = 'e';
 	else (aplist + i)->apdata->privacy = 'o';
 	get_tags((aplist + i)->apdata, proberesponselen, proberesponse->ie);
+	if((aplist + i)->apdata->channel == (scanlist + scanlistindex)->channel) approberesponse = true;
 	if(i > APLIST_HALF) qsort(aplist, i + 1, APLIST_SIZE, sort_aplist_by_tsakt);
 	return;
 	}
@@ -2905,6 +3111,7 @@ if(memcmp(macclientrg, macfrx->addr1, ETH_ALEN) == 0)
 if(__hcx16le(proberesponse->capability) & WLAN_CAPABILITY_PRIVACY) (aplist + i)->apdata->privacy = 'e';
 else (aplist + i)->apdata->privacy = 'o';
 get_tags((aplist + i)->apdata, proberesponselen, proberesponse->ie);
+if((aplist + i)->apdata->channel == (scanlist + scanlistindex)->channel) approberesponse = true;
 qsort(aplist, i + 1, APLIST_SIZE, sort_aplist_by_tsakt);
 return;
 }
@@ -2915,8 +3122,9 @@ static size_t i;
 static ieee80211_beacon_proberesponse_t *proberesponse;
 static u16 proberesponselen;
 
+if(payloadlen < (IEEE80211_PROBERESPONSE_SIZE + IEEE80211_IETAG_SIZE)) return;
+proberesponselen = payloadlen - IEEE80211_PROBERESPONSE_SIZE;
 proberesponse = (ieee80211_beacon_proberesponse_t*)payloadptr;
-if((proberesponselen = payloadlen - IEEE80211_BEACON_SIZE) < IEEE80211_IETAG_SIZE) return;
 for(i = 0; i < APLIST_MAX - 1; i++)
 	{
 	if((aplist + i)->tsakt == 0) break;
@@ -2930,6 +3138,7 @@ for(i = 0; i < APLIST_MAX - 1; i++)
 	if(__hcx16le(proberesponse->capability) & WLAN_CAPABILITY_PRIVACY) (aplist + i)->apdata->privacy = 'e';
 	else (aplist + i)->apdata->privacy = 'o';
 	get_tags((aplist + i)->apdata, proberesponselen, proberesponse->ie);
+	if((aplist + i)->apdata->channel == (scanlist + scanlistindex)->channel) approberesponse = true;
 	if(i > APLIST_HALF) qsort(aplist, i + 1, APLIST_SIZE, sort_aplist_by_tsakt);
 	return;
 	}
@@ -2948,6 +3157,7 @@ memcpy((aplist + i)->apdata->macc, macclientrg, ETH_ALEN);
 if(__hcx16le(proberesponse->capability) & WLAN_CAPABILITY_PRIVACY) (aplist + i)->apdata->privacy = 'e';
 else (aplist + i)->apdata->privacy = 'o';
 get_tags((aplist + i)->apdata, proberesponselen, proberesponse->ie);
+if((aplist + i)->apdata->channel == (scanlist + scanlistindex)->channel) approberesponse = true;
 if(apcountmax > 0)
 	{
 	if((aplist + i)->apdata->channel == (scanlist + scanlistindex)->channel)
@@ -2980,8 +3190,9 @@ static size_t i;
 static ieee80211_beacon_proberesponse_t *beacon;
 static u16 beaconlen;
 
+if(payloadlen < (IEEE80211_BEACON_SIZE + IEEE80211_IETAG_SIZE)) return;
+beaconlen = payloadlen - IEEE80211_BEACON_SIZE;
 beacon = (ieee80211_beacon_proberesponse_t*)payloadptr;
-if((beaconlen = payloadlen - IEEE80211_BEACON_SIZE) < IEEE80211_IETAG_SIZE) return;
 for(i = 0; i < APLIST_MAX - 1; i++)
 	{
 	if((aplist + i)->tsakt == 0) break;
@@ -2992,6 +3203,7 @@ for(i = 0; i < APLIST_MAX - 1; i++)
 	if(__hcx16le(beacon->capability) & WLAN_CAPABILITY_PRIVACY) (aplist + i)->apdata->privacy = 'e';
 	else (aplist + i)->apdata->privacy = 'o';
 	get_tags((aplist + i)->apdata, beaconlen, beacon->ie);
+	if((aplist + i)->apdata->channel == (scanlist + scanlistindex)->channel) apbeacon = true;
 	beaconrcascancount++;
 	if(i > APLIST_HALF) qsort(aplist, i + 1, APLIST_SIZE, sort_aplist_by_tsakt);
 	return;
@@ -3006,6 +3218,7 @@ memcpy((aplist + i)->apdata->maca, macfrx->addr2, ETH_ALEN);
 if(__hcx16le(beacon->capability) & WLAN_CAPABILITY_PRIVACY) (aplist + i)->apdata->privacy = 'e';
 else (aplist + i)->apdata->privacy = 'o';
 get_tags((aplist + i)->apdata, beaconlen, beacon->ie);
+if((aplist + i)->apdata->channel == (scanlist + scanlistindex)->channel) apbeacon = true;
 beaconrcascancount++;
 qsort(aplist, i + 1, APLIST_SIZE, sort_aplist_by_tsakt);
 return;
@@ -3017,14 +3230,16 @@ static size_t i;
 static ieee80211_beacon_proberesponse_t *beacon;
 static u16 beaconlen;
 
+if(payloadlen < (IEEE80211_BEACON_SIZE + IEEE80211_IETAG_SIZE)) return;
+beaconlen = payloadlen - IEEE80211_BEACON_SIZE;
 beacon = (ieee80211_beacon_proberesponse_t*)payloadptr;
-if((beaconlen = payloadlen - IEEE80211_BEACON_SIZE) < IEEE80211_IETAG_SIZE) return;
 for(i = 0; i < APLIST_MAX - 1; i++)
 	{
 	if((aplist + i)->tsakt == 0) break;
 	if(memcmp((aplist + i)->apdata->maca, macfrx->addr2, ETH_ALEN) != 0) continue;
 	if((aplist + i)->apdata->beacon == true) get_tag_channel((aplist + i)->apdata, beaconlen, beacon->ie);
 	else get_tags((aplist + i)->apdata, beaconlen, beacon->ie);
+	if((aplist + i)->apdata->channel == (scanlist + scanlistindex)->channel) apbeacon = true;
 	if((aplist + i)->apdata->beacon == false)
 		{
 		(aplist + i)->apdata->beacon = true;
@@ -3096,6 +3311,7 @@ memcpy((aplist + i)->apdata->macc, macclientrg, ETH_ALEN);
 if(__hcx16le(beacon->capability) & WLAN_CAPABILITY_PRIVACY) (aplist + i)->apdata->privacy = 'e';
 else (aplist + i)->apdata->privacy = 'o';
 get_tags((aplist + i)->apdata, beaconlen, beacon->ie);
+if((aplist + i)->apdata->channel == (scanlist + scanlistindex)->channel) apbeacon = true;
 if(apcountmax > 0)
 	{
 	if((aplist + i)->apdata->channel == (scanlist + scanlistindex)->channel)
@@ -3136,19 +3352,22 @@ if(__hcx16le(rth->it_len) > packetlen)
 	errorcount++;
 	return;
 	}
+if(packetlen < __hcx16le(rth->it_len)) return;
 ieee82011ptr = packetptr + __hcx16le(rth->it_len);
 ieee82011len = packetlen - __hcx16le(rth->it_len);
 if(ieee82011len <= MAC_SIZE_RTS) return;
 macfrx = (ieee80211_mac_t*)ieee82011ptr;
 if((macfrx->from_ds == 1) && (macfrx->to_ds == 1))
 	{
-	payloadptr = ieee82011ptr +MAC_SIZE_LONG;
-	payloadlen = ieee82011len -MAC_SIZE_LONG;
+	if(ieee82011len < MAC_SIZE_LONG) return;
+	payloadptr = ieee82011ptr + MAC_SIZE_LONG;
+	payloadlen = ieee82011len - MAC_SIZE_LONG;
 	}
 else
 	{
-	payloadptr = ieee82011ptr +MAC_SIZE_NORM;
-	payloadlen = ieee82011len -MAC_SIZE_NORM;
+	if(ieee82011len < MAC_SIZE_NORM) return;
+	payloadptr = ieee82011ptr + MAC_SIZE_NORM;
+	payloadlen = ieee82011len - MAC_SIZE_NORM;
 	}
 clock_gettime(CLOCK_REALTIME, &tspecakt);
 tsakt = ((u64)tspecakt.tv_sec * TSSECOND1) + tspecakt.tv_nsec;
@@ -3178,6 +3397,7 @@ else if(macfrx->type == IEEE80211_FTYPE_DATA)
 	{
 	if((macfrx->subtype &IEEE80211_STYPE_QOS_DATA) == IEEE80211_STYPE_QOS_DATA)
 		{
+		if(payloadlen < IEEE80211_QOS_SIZE) return;
 		payloadptr += IEEE80211_QOS_SIZE;
 		payloadlen -= IEEE80211_QOS_SIZE;
 		}
@@ -3291,19 +3511,22 @@ if(__hcx16le(rth->it_len) > packetlen)
 	errorcount++;
 	return;
 	}
+if(packetlen < __hcx16le(rth->it_len)) return;
 ieee82011ptr = packetptr + __hcx16le(rth->it_len);
 ieee82011len = packetlen - __hcx16le(rth->it_len);
 if(ieee82011len <= MAC_SIZE_RTS) return;
 macfrx = (ieee80211_mac_t*)ieee82011ptr;
 if((macfrx->from_ds == 1) && (macfrx->to_ds == 1))
 	{
-	payloadptr = ieee82011ptr +MAC_SIZE_LONG;
-	payloadlen = ieee82011len -MAC_SIZE_LONG;
+	if(ieee82011len < MAC_SIZE_LONG) return;
+	payloadptr = ieee82011ptr + MAC_SIZE_LONG;
+	payloadlen = ieee82011len - MAC_SIZE_LONG;
 	}
 else
 	{
-	payloadptr = ieee82011ptr +MAC_SIZE_NORM;
-	payloadlen = ieee82011len -MAC_SIZE_NORM;
+	if(ieee82011len < MAC_SIZE_NORM) return;
+	payloadptr = ieee82011ptr + MAC_SIZE_NORM;
+	payloadlen = ieee82011len - MAC_SIZE_NORM;
 	}
 clock_gettime(CLOCK_REALTIME, &tspecakt);
 tsakt = ((u64)tspecakt.tv_sec * TSSECOND1) + tspecakt.tv_nsec;
@@ -3410,8 +3633,24 @@ while(!wanteventflag)
 			lifetime++;
 			if((lifetime % timehold) == 0)
 				{
-				scanlistindex++;
-				if(nl_set_frequency() == false) errorcount++;
+				if(apholdmode == AP_HOLD_OFF)
+					{
+					scanlistindex++;
+					if(nl_set_frequency() == false) errorcount++;
+					}
+				else
+					{
+					if((apbeacon == false) || (approberesponse == false))
+						{
+						scanlistindex++;
+						if(nl_set_frequency() == false) errorcount++;
+						}
+					else
+						{
+						apbeacon = false;
+						approberesponse = false;
+						}
+					}
 				}
 			if((lifetime % 10) == 0)
 				{
@@ -3510,8 +3749,24 @@ while(!wanteventflag)
 				if((lifetime % timehold) == 0)
 					{
 					show_realtime();
-					scanlistindex++;
-					if(nl_set_frequency() == false) errorcount++;
+					if(apholdmode == AP_HOLD_OFF)
+						{
+						scanlistindex++;
+						if(nl_set_frequency() == false) errorcount++;
+						}
+					else
+						{
+						if((apbeacon == false) || (approberesponse == false))
+							{
+							scanlistindex++;
+							if(nl_set_frequency() == false) errorcount++;
+							}
+						else
+							{
+							apbeacon = false;
+							approberesponse = false;
+							}
+						}
 					}
 				}
 			else
@@ -3519,8 +3774,24 @@ while(!wanteventflag)
 				if((lifetime % 5) == 0)
 					{
 					show_realtime();
-					scanlistindex++;
-					if(nl_set_frequency() == false) errorcount++;
+					if(apholdmode == AP_HOLD_OFF)
+						{
+						scanlistindex++;
+						if(nl_set_frequency() == false) errorcount++;
+						}
+					else
+						{
+						if((apbeacon == false) || (approberesponse == false))
+							{
+							scanlistindex++;
+							if(nl_set_frequency() == false) errorcount++;
+							}
+						else
+							{
+							apbeacon = false;
+							approberesponse = false;
+							}
+						}
 					}
 				}
 			if((lifetime % 10) == 0)
@@ -3722,8 +3993,24 @@ while(!wanteventflag)
 				if((lifetime % timehold) == 0)
 					{
 					show_realtime_rca();
-					scanlistindex++;
-					if(nl_set_frequency() == false) errorcount++;
+					if(apholdmode == AP_HOLD_OFF)
+						{
+						scanlistindex++;
+						if(nl_set_frequency() == false) errorcount++;
+						}
+					else
+						{
+						if((apbeacon == false) || (approberesponse == false))
+							{
+							scanlistindex++;
+							if(nl_set_frequency() == false) errorcount++;
+							}
+						else
+							{
+							apbeacon = false;
+							approberesponse = false;
+							}
+						}
 					if(rcascanmode == RCASCAN_ACTIVE)
 						{
 						send_80211_proberequest_undirected();
@@ -3736,8 +4023,24 @@ while(!wanteventflag)
 				if((lifetime % 5) == 0)
 					{
 					show_realtime_rca();
-					scanlistindex++;
-					if(nl_set_frequency() == false) errorcount++;
+					if(apholdmode == AP_HOLD_OFF)
+						{
+						scanlistindex++;
+						if(nl_set_frequency() == false) errorcount++;
+						}
+					else
+						{
+						if((apbeacon == false) || (approberesponse == false))
+							{
+							scanlistindex++;
+							if(nl_set_frequency() == false) errorcount++;
+							}
+						else
+							{
+							apbeacon = false;
+							approberesponse = false;
+							}
+						}
 					if(rcascanmode == RCASCAN_ACTIVE)
 						{
 						send_80211_proberequest_undirected();
@@ -3921,6 +4224,7 @@ while(1)
 			{
 			if((ifpresentlist + ii)->wiphy == *(int*)wiphytmp)
 				{
+				if((ifpresentlist + ii)->index != 0 && ifnametmp != NULL && strncmp((char*)ifnametmp, ifaktname, IF_NAMESIZE) != 0) continue;
 				if(ifidxtmp != NULL) (ifpresentlist + ii)->index = *(u32*)ifidxtmp;
 				if(wdevtmp != NULL)
 					{
@@ -3931,7 +4235,7 @@ while(1)
 					(ifpresentlist + ii)->wdev = *(u64*)wdevtmp;
 					}
 				if(vimactmp != NULL)memcpy((ifpresentlist + ii)->vimac, vimactmp, ETH_ALEN);
-				if(ifnametmp != NULL)strncpy((ifpresentlist + ii)->name, ifnametmp, IF_NAMESIZE);
+				if(ifnametmp != NULL)memcpy((ifpresentlist + ii)->name, ifnametmp, IF_NAMESIZE);
 				}
 			}
 		}
@@ -4072,6 +4376,10 @@ static struct nlmsghdr *nlh;
 static struct genlmsghdr *glh;
 static struct nlattr *nla;
 static struct nlmsgerr *nle;
+static struct nlattr *scanpart;
+static int scanrem;
+static size_t jj;
+static int partwiphy;
 static char *drivername = NULL;
 static char driverfmt[DRIVER_FORMAT] = { 0 };
 static char driverlink[DRIVER_LINK] = { 0 };
@@ -4114,6 +4422,29 @@ while(ii <= ifpresentlistcounter)
 		if(glh->cmd != NL80211_CMD_NEW_WIPHY) continue;
 		nla = (struct nlattr*)((unsigned char*)NLMSG_DATA(nlh) + sizeof(struct genlmsghdr));
 		nlremlen = NLMSG_PAYLOAD(nlh, 0) -4;
+		partwiphy = 0;
+		scanpart = nla;
+		scanrem = nlremlen;
+		while(nla_ok(scanpart, scanrem))
+			{
+			if(scanpart->nla_type == NL80211_ATTR_WIPHY)
+				{
+				partwiphy = *((int*)nla_data(scanpart));
+				break;
+				}
+			scanpart = nla_next(scanpart, &scanrem);
+			}
+		if(partwiphy != 0)
+			{
+			for(jj = 0; jj < ii; jj++)
+				{
+				if((ifpresentlist + jj)->wiphy == partwiphy)
+					{
+					ii = jj;
+					break;
+					}
+				}
+			}
 		while(nla_ok(nla, nlremlen))
 			{
 			if(nla->nla_type == NL80211_ATTR_WIPHY)
@@ -4124,7 +4455,7 @@ while(ii <= ifpresentlistcounter)
 				if((dnlen = readlink(driverfmt, driverlink, DRIVER_LINK)) > 0)
 					{
 					drivername = basename(driverlink);
-					if(drivername != NULL) strncpy((ifpresentlist + ii)->driver, drivername, DRIVERNAME_MAX -1);
+					if(drivername != NULL) memcpy((ifpresentlist + ii)->driver, drivername, DRIVERNAME_MAX -1);
 					}
 				}
 			if(nla->nla_type == NL80211_ATTR_SUPPORTED_IFTYPES)
@@ -5045,7 +5376,7 @@ static void save_ftc(void)
 {
 static char ftcname[PATH_MAX] = { 0 };
 
-strncpy(ftcname, pwd->pw_dir, PATH_MAX -10);
+memcpy(ftcname, pwd->pw_dir, PATH_MAX -10);
 strcat(ftcname, "/.hcxftc");
 clock_gettime(CLOCK_REALTIME, &tspecakt);
 if((fd_fakeclock = open(ftcname, O_WRONLY | O_TRUNC | O_CREAT, 0644)) > 0)
@@ -5062,7 +5393,7 @@ static struct timespec tssaved = { 0 };
 static char ftcname[PATH_MAX] = { 0 };
 
 clock_gettime(CLOCK_REALTIME, &tspecakt);
-strncpy(ftcname, pwd->pw_dir, PATH_MAX -10);
+memcpy(ftcname, pwd->pw_dir, PATH_MAX -10);
 strcat(ftcname, "/.hcxftc");
 if((fd_fakeclock = open(ftcname, O_RDONLY)) > 0)
 	{
@@ -5133,7 +5464,7 @@ macclientrg[3] = (nicclientrg >> 16) & 0xff;
 macclientrg[2] = ouiclientrg & 0xff;
 macclientrg[1] = (ouiclientrg >> 8) & 0xff;
 macclientrg[0] = (ouiclientrg >> 16) & 0xff;
-strncpy(weakcandidate, WEAKCANDIDATEDEF, PSK_MAX);
+memcpy(weakcandidate, WEAKCANDIDATEDEF, WEAKCANDIDATEDEF_SIZE);
 replaycountrg = (rand() % 0xfff) + 0xf000;
 eapolm1wpa1data[0x17] = (replaycountrg >> 8) &0xff;
 eapolm1wpa1data[+0x18] = replaycountrg &0xff;
@@ -5320,7 +5651,7 @@ if((hpcap = pcap_open_dead(DLT_IEEE802_11_RADIO, PCAPNG_SNAPLEN)) == NULL)
 	fprintf(stderr, "failed to open libpcap\n");
 	return false;
 	}
-if(pcap_compile(hpcap, &bpfp, bpfs, 1, 0))
+if(pcap_compile(hpcap, &bpfp, bpfs, bpfoptimize, 0))
 	{
 	fprintf(stderr, "failed to compile BPF\n");
 	return false;
@@ -5573,6 +5904,7 @@ fprintf(stdout, "%s %s  (C) %s ZeroBeat\n"
 	"-c <digit>       : set channel (1a,2a,36b,...)\n"
 	"                    default: 1a,6a,11a\n"
 	"                    important notice: channel numbers are not unique\n"
+	"                    arming the interface will fail on unsupported channels/bands\n"
 	"                    it is mandatory to add band information to the channel number (e.g. 12a)\n"
 	"                     band a: NL80211_BAND_2GHZ\n"
 	"                     band b: NL80211_BAND_5GHZ\n"
@@ -5583,9 +5915,13 @@ fprintf(stdout, "%s %s  (C) %s ZeroBeat\n"
 	#endif
 	"                    to disable frequency management, set this option to a single frequency/channel\n"
 	"-f <digit>       : set frequency (2412,2417,5180,...)\n"
+	"                    arming the interface will fail on unsupported frequencies\n"
 	"-F               : use all available frequencies from INTERFACE\n"
 	"-t <second>      : minimum stay time (will increase on new stations and/or authentications)\n"
 	"                    default %d seconds\n"
+	"-T <digit>       : stop channel hopping if AP has been detected by BEACON or PROBERESPONSE\n"
+	"                    0 = do not stop channel hopping (default)\n"
+	"                    1 = stop channel hopping\n"
 	"-A               : ACK incoming frames\n"
 	"                    INTERFACE must support active monitor mode\n"
 	"                    Warning: active monitor mode is broken on many mt76 drivers\n"
@@ -5604,6 +5940,9 @@ fprintf(stdout, "%s %s  (C) %s ZeroBeat\n"
 	"                    3 = compile BPF code as a ASM program (tcpdump style)\n"
 	"                    4 = compile BPF code as as decimal numbers (bpf_debug style)\n"
 	"                    see man pcap-filter\n"
+	"--bpfo=<digit>   : enable or disable code optimization\n"
+	"                    0 = code optimization disabled\n"
+	"                    1 = code optimization enabled (default)\n"
 #endif
 	"--bpf=<file>     : input Berkeley Packet Filter (BPF) code (maximum %d instructions) in tcpdump decimal numbers format\n"
 	"                    see --help for more information\n", 
@@ -5631,6 +5970,7 @@ fprintf(stdout, "--ftc            : enable fake time clock\n"
 	"                     4 = show waterfall (PMKID & EAPOL)\n"
 	"                       columns mode 4:\n"
 	"                        TIME TYPE MAC_CLIENT MAC_AP ESSID\n"
+	"                     MAC addresses generated by %s are capitalized\n"
 	"                    rcascan mode\n"
 	"                     0 = show APs on current channel sorted by BEACON timestamp\n"
 	"                     1 = show APs on current channel sorted by PROBERESPONSE timestamp\n"
@@ -5647,7 +5987,7 @@ fprintf(stdout, "--ftc            : enable fake time clock\n"
 	"                    (p)assive = passive scan (listen only)\n"
 	"-h               : show this help\n"
 	"-v               : show version\n"
-	"\n");
+	"\n", eigenname);
 fprintf(stdout, "less common options:\n--------------------\n"
 	"-m <INTERFACE>            : set monitor mode and terminate\n"
 	"--m2max=<digit>           : set maximum of received M1M2ROGUE\n"
@@ -5755,13 +6095,14 @@ static char *userfrequencylistname = NULL;
 static char *pcapngoutname = NULL;
 static const char *rebootstring = "reboot";
 static const char *poweroffstring = "poweroff";
-static const char *short_options = "i:w:c:f:m:I:t:FLlAhHv";
+static const char *short_options = "i:w:c:f:m:I:t:T:FLlAhHv";
 static const struct option long_options[] =
 {
 	{"bpf",				required_argument,	NULL,	HCX_BPF},
 #ifdef HCXWANTLIBPCAP
 	{"bpfc",			required_argument,	NULL,	HCX_BPFC},
 	{"bpfd",			required_argument,	NULL,	HCX_BPFD},
+	{"bpfo",			required_argument,	NULL,	HCX_BPFO},
 #endif
 	{"ftc",				no_argument,		NULL,	HCX_FTC},
 	{"disable_disassociation",	no_argument,		NULL,	HCX_DISABLE_DISASSOCIATION},
@@ -5800,7 +6141,7 @@ while((auswahl = getopt_long(argc, argv, short_options, long_options, &index)) !
 			perror("failed to get interface index");
 			exit(EXIT_FAILURE);
 			}
-		strncpy(ifaktname, optarg, IF_NAMESIZE);
+		memcpy(ifaktname, optarg, IF_NAMESIZE);
 		break;
 
 		case HCX_BPF:
@@ -5822,6 +6163,15 @@ while((auswahl = getopt_long(argc, argv, short_options, long_options, &index)) !
 		if(bpfdmode > BPFD_DBG)
 			{
 			fprintf(stderr, "BPF mode ERROR (allowed 0 to 4)\n");
+			exit(EXIT_FAILURE);
+			}
+		break;
+
+		case HCX_BPFO:
+		bpfoptimize = atoi(optarg);
+		if((bpfoptimize < BPFO_NOT_OPTIMIZED) || (bpfoptimize > BPFO_OPTIMIZED)) 
+			{
+			fprintf(stderr, "BPF mode ERROR (allowed 0 or 1)\n");
 			exit(EXIT_FAILURE);
 			}
 		break;
@@ -5875,6 +6225,15 @@ while((auswahl = getopt_long(argc, argv, short_options, long_options, &index)) !
 		if((timehold = strtoull(optarg, NULL, 10)) < 2)
 			{
 			fprintf(stderr, "hold time must be > 1 second\n");
+			exit(EXIT_FAILURE);
+			}
+		break;
+
+		case HCX_AP_HOLDMODE:
+		apholdmode = atoi(optarg);
+		if((apholdmode < AP_HOLD_OFF) || (apholdmode > AP_HOLD_ON)) 
+			{
+			fprintf(stderr, "BPF mode ERROR (allowed 0 or 1)\n");
 			exit(EXIT_FAILURE);
 			}
 		break;
@@ -5969,7 +6328,7 @@ while((auswahl = getopt_long(argc, argv, short_options, long_options, &index)) !
 			perror("failed to get interface index");
 			exit(EXIT_FAILURE);
 			}
-		strncpy(ifaktname, optarg, IF_NAMESIZE -1);
+		memcpy(ifaktname, optarg, IF_NAMESIZE -1);
 		interfaceinfoflag = true;
 		break;
 
@@ -5979,7 +6338,7 @@ while((auswahl = getopt_long(argc, argv, short_options, long_options, &index)) !
 			perror("failed to get interface index");
 			exit(EXIT_FAILURE);
 			}
-		strncpy(ifaktname, optarg, IF_NAMESIZE -1);
+		memcpy(ifaktname, optarg, IF_NAMESIZE -1);
 		monitormodeflag = true;
 		break;
 
@@ -6236,6 +6595,7 @@ fprintf(stdout, "\nThis is a highly experimental penetration testing tool!\n"
 if(vmflag == false) fprintf(stdout, "Failed to set virtual MAC!\n");
 if((bpf.len == 0) && (rcascanmode == 0)) fprintf(stderr, "Warning: BPF is unset!\nMake sure hcxdumptool is running in a 100%% controlled environment!\nCheckout (and understand) README.md and docs/example.md!\n\n");
 if((ifakttype & IF_IS_SHARED) == IF_IS_SHARED) fprintf(stderr, "Warning:\n%s is running on a shared (virtual) interface!\nThis is not recommended because it leads to an unwanted behavior!\n\n", basename(argv[0]));
+checkinterfered();
 if((rds == 0) && (rcascanmode == 0)) fprintf(stdout, "starting in headless mode (--rds=0 display off)...\033[?25l\n");
 else fprintf(stdout, "starting...\033[?25l\n");
 nanosleep(&tspecifo, &tspeciforem);

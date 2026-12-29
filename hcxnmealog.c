@@ -867,6 +867,9 @@ static ieee80211_beacon_proberesponse_t *beacon;
 static u16 beaconlen;
 static u16 twret;
 
+if(payloadlen < (IEEE80211_BEACON_SIZE + IEEE80211_IETAG_SIZE)) return;
+beaconlen = payloadlen - IEEE80211_BEACON_SIZE;
+beacon = (ieee80211_beacon_proberesponse_t*)payloadptr;
 clock_gettime(CLOCK_REALTIME, &tspecakt);
 rssi = get_radiotapfield(__hcx16le(rth->it_len));
 if(tspecakt.tv_sec != tspecnmea.tv_sec) return;
@@ -875,8 +878,6 @@ if(lon == 0) return;
 if(lat == 0) return;
 if(rssi == 0) return;
 twret = 0;
-beacon = (ieee80211_beacon_proberesponse_t*)payloadptr;
-if((beaconlen = payloadlen - IEEE80211_BEACON_SIZE) < IEEE80211_IETAG_SIZE) return;
 for(i = 0; i < APLIST_MAX -1; i++)
 	{
 	if((aplist + i)->tsakt == 0) break;
@@ -946,20 +947,14 @@ if(__hcx16le(rth->it_len) > packetlen)
 	errorcount++;
 	return;
 	}
+if(packetlen < __hcx16le(rth->it_len)) return;
 ieee82011ptr = packetptr + __hcx16le(rth->it_len);
 ieee82011len = packetlen - __hcx16le(rth->it_len);
-if(ieee82011len <= MAC_SIZE_RTS) return;
+if(ieee82011len <= MAC_SIZE_NORM) return;
 macfrx = (ieee80211_mac_t*)ieee82011ptr;
-if((macfrx->from_ds == 1) && (macfrx->to_ds == 1))
-	{
-	payloadptr = ieee82011ptr +MAC_SIZE_LONG;
-	payloadlen = ieee82011len -MAC_SIZE_LONG;
-	}
-else
-	{
-	payloadptr = ieee82011ptr +MAC_SIZE_NORM;
-	payloadlen = ieee82011len -MAC_SIZE_NORM;
-	}
+if((macfrx->from_ds == 1) && (macfrx->to_ds == 1)) return;
+payloadptr = ieee82011ptr + MAC_SIZE_NORM;
+payloadlen = ieee82011len - MAC_SIZE_NORM;
 packetcount++;
 if(macfrx->type == IEEE80211_FTYPE_MGMT)
 	{

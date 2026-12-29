@@ -3,29 +3,30 @@
 #ifdef HCXWANTLIBPCAP
 #define HCX_BPFC			2
 #define HCX_BPFD			3
+#define HCX_BPFO			4
 #endif
-#define HCX_FTC				4
-#define HCX_TX_MAX			5
-#define HCX_GPIO_BUTTON			6
-#define HCX_GPIO_STATUSLED		7
-#define HCX_TOT				8
-#define HCX_ERROR_MAX			9
-#define HCX_DISABLE_DISASSOCIATION	10
-#define HCX_WATCHDOG_MAX		11
-#define HCX_M1M2ROGUE_MAX		12
-#define HCX_APCOUNT_MAX			13
-#define HCX_PRTX_MAX			14
-#define HCX_ON_SIGTERM			15
-#define HCX_ON_TOT			16
-#define HCX_ON_GPIOBUTTON		17
-#define HCX_ON_WATCHDOG			18
-#define HCX_EXIT_ON_EAPOL		19
-#define HCX_ON_ERROR			20
-#define HCX_ESSIDLIST			21
-#define HCX_RDS				22
-#define HCX_RDT				23
-#define HCX_RCASCAN			24
-#define HCX_DAEMON			25
+#define HCX_FTC				5
+#define HCX_TX_MAX			6
+#define HCX_GPIO_BUTTON			7
+#define HCX_GPIO_STATUSLED		8
+#define HCX_TOT				9
+#define HCX_ERROR_MAX			10
+#define HCX_DISABLE_DISASSOCIATION	11
+#define HCX_WATCHDOG_MAX		12
+#define HCX_M1M2ROGUE_MAX		13
+#define HCX_APCOUNT_MAX			14
+#define HCX_PRTX_MAX			15
+#define HCX_ON_SIGTERM			16
+#define HCX_ON_TOT			17
+#define HCX_ON_GPIOBUTTON		18
+#define HCX_ON_WATCHDOG			19
+#define HCX_EXIT_ON_EAPOL		20
+#define HCX_ON_ERROR			21
+#define HCX_ESSIDLIST			22
+#define HCX_RDS				23
+#define HCX_RDT				24
+#define HCX_RCASCAN			25
+#define HCX_DAEMON			26
 #define HCX_IFNAME			'i'
 #define HCX_PCAPNGNAME			'w'
 #define HCX_INTERFACE_INFO		'I'
@@ -37,22 +38,25 @@
 #define HCX_SHOW_INTERFACE_LIST		'L'
 #define HCX_SHOW_INTERFACE_LIST_SHORT	'l'
 #define HCX_HOLD_TIME			't'
+#define HCX_AP_HOLDMODE			'T'
 #define HCX_HELP			'h'
 #define HCX_HELP_ADDITIONAL		'H'
 #define HCX_VERSION			'v'
 /*---------------------------------------------------------------------------*/
+#define PIDLINE			1024
+
 #define HCX_DONE		1
 #define EXIT_ON_SIGTERM		0x00000001
 #define EXIT_ON_SIGUSR1		0x00000002
-#define EXIT_ON_GPIOBUTTON	0x00000003
-#define EXIT_ON_TOT		0x00000008
-#define EXIT_ON_WATCHDOG	0x00000010
-#define EXIT_ON_EAPOL_PMKID	0x00000020
-#define EXIT_ON_EAPOL_M3	0x00000040
-#define EXIT_ON_EAPOL_M2	0x00000080
-#define EXIT_ON_EAPOL_M2RG	0x00000100
-#define EXIT_ON_EAPOL_M1	0x00000200
-#define EXIT_ON_ERROR		0x00000400
+#define EXIT_ON_GPIOBUTTON	0x00000004
+#define EXIT_ON_EAPOL_PMKID	0x00000010
+#define EXIT_ON_EAPOL_M3	0x00000020
+#define EXIT_ON_EAPOL_M2	0x00000040
+#define EXIT_ON_EAPOL_M2RG	0x00000080
+#define EXIT_ON_EAPOL_M1	0x00000100
+#define EXIT_ON_TOT		0x00001000
+#define EXIT_ON_WATCHDOG	0x00002000
+#define EXIT_ON_ERROR		0x00004000
 
 #define EXIT_ACTION_REBOOT	0x01
 #define EXIT_ACTION_POWEROFF	0x02
@@ -66,11 +70,16 @@
 #define IFTYPEMON		0x02
 #define IFTYPEMONACT		0x04
 
+#define AP_HOLD_OFF		0
+#define AP_HOLD_ON		1
+
 #define BPFD_HCX		0
 #define BPFD_TCPDUMP		1
 #define BPFD_C			2
 #define BPFD_ASM		3
 #define BPFD_DBG		4
+#define BPFO_NOT_OPTIMIZED	0
+#define BPFO_OPTIMIZED		1
 
 #define RCASCAN_ACTIVE		0x01
 #define RCASCAN_PASSIVE		0x02
@@ -135,7 +144,7 @@
 #define NLRX_SIZE		0xffff
 
 #define WEAKCANDIDATEDEF	"12345678"
-
+#define WEAKCANDIDATEDEF_SIZE	sizeof(WEAKCANDIDATEDEF)
 /*===========================================================================*/
 /*===========================================================================*/
 typedef struct __attribute__((__packed__))

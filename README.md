@@ -56,6 +56,7 @@ Designed to run (mostly headless) on small systems like a Raspberry Pi Zero.
 > | hcxpcapngtool | Tool to convert raw PCAPNG files to Hashcat and JtR readable formats. (hcxtools)                      |
 > | hcxhashtool   | Tool to filter hashes from HC22000 files based on user input. (hcxtools)                              |
 > | hcxpsktool    | Tool to get weak PSK candidates from HC22000 files. (hcxtools)                                        |
+> | hcxpottool    | Tool to calculate/verify hashcat pot files and hashcat out files                                      |
 > | hcxeiutool    | Tool to calculate wordlists based off ESSIDs gathered. (hcxtools)                                     |
 > | Hashcat/JtR   | Third party tools used to infer PSK from HC22000 hash files.                                          |
 >
@@ -79,17 +80,17 @@ However, if you have that knowledge this tools can do magic.
 - Detailed knowledge of Linux.
 - Detailed knowledge of filter procedures. (Berkeley Packet Filter, capture filter, display filter, etc.)
 - Detailed knowledge of Boolean Operators.
-- Operating system: Linux (latest longterm or stable [kernel](https://www.kernel.org), mandatory >= 5.15)
+- Operating system: Linux (latest longterm or stable [kernel](https://www.kernel.org), mandatory >= 6.1)
 - Recommended distribution: [Arch Linux](https://archlinux.org/) (notebooks and desktop systems), [OpenWRT](https://openwrt.org/) (small systems like Raspberry Pi, WiFi router)
 - WLAN device chipset must be able to run in monitor mode.
 - WLAN device driver *must* support monitor and full frame injection mode.
-- gcc >= 15 recommended (deprecated versions are not supported: https://gcc.gnu.org/)
+- gcc >= 16 recommended (deprecated versions are not supported: https://gcc.gnu.org/)
 - make
 - libpcap and libpcap-dev (If internal BPF compiler has been enabled.)
 - Raspberry Pi A, B, A+, B+, Zero (WH). (Recommended: Zero or A+, because of a very low power consumption), but notebooks and desktops will work as well.
 - GPIO hardware mod recommended (push button and LED) on Raspberry Pi
-- To allow 5/6/7GHz packet injection, it is mandatory to uncomment a regulatory domain that support this: /etc/conf.d/wireless-regdom 
-- Make sure that the version of hcxdumptool always fits to the version of hcxpcapngtool 
+- To allow 5/6/7GHz packet injection, it is mandatory to uncomment a [regulatory domain](/etc/conf.d/wireless-regdom) that support this. 
+- Make sure that the version of hcxdumptool (and of hashcat) always fits to the version of hcxpcapngtool 
 
 ### Install Guide
 
@@ -299,7 +300,7 @@ By default, hcxdumptool is utilizing three attack vectors:
 
 - [Kernel Bugzilla](https://bugzilla.kernel.org)
 
-- [About ath10k](https://wireless.wiki.kernel.org/en/users/Drivers/ath10k)
+- [About ath10k](https://wireless.docs.kernel.org/en/latest/en/users/drivers/ath10k.html)
 
 - [Status of Realtek out-of-kernel Drivers](https://github.com/morrownr/USB-WiFi/issues/314)
 
